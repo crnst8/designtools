@@ -1,0 +1,23 @@
+# Postgres for Design Tools. Everything stateful runs in Docker.
+# The backend/frontend run via ./dev for instant HMR, but can be containerized too.
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: designtools-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: designtools
+      POSTGRES_PASSWORD: designtools
+      POSTGRES_DB: designtools
+    ports:
+      - "5544:5432"
+    volumes:
+      - designtools-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U designtools -d designtools"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  designtools-pgdata:
