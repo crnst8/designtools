@@ -120,6 +120,149 @@ export interface SiteExtraction {
   tookMs: number;
 }
 
+// -------------------------------------------------------------- moodboards ----
+
+export type BoardItemKind = "image" | "shot" | "note";
+/** `capturing` is a screenshot still being taken; the card renders as a spinner. */
+export type BoardItemStatus = "ready" | "capturing" | "failed";
+
+export interface BoardItem {
+  id: string;
+  board_id: string;
+  kind: BoardItemKind;
+  status: BoardItemStatus;
+  title: string | null;
+  note: string | null;
+  tags: string[];
+  source_url: string | null;
+  /** Blob key for the original. Null for notes and for items still capturing. */
+  blob: string | null;
+  mime: string | null;
+  bytes: number;
+  width: number;
+  height: number;
+  thumb: string | null;
+  colors: Swatch[];
+  error: string | null;
+  position: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BoardSummary {
+  id: string;
+  name: string;
+  note: string | null;
+  tags: string[];
+  item_count: number;
+  /** Up to four item thumbnails, for the board switcher. */
+  covers: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Board extends BoardSummary {
+  items: BoardItem[];
+}
+
+/**
+ * One item to add. Exactly one source wins, checked in this order: pasted bytes,
+ * a remote image, a page to screenshot, then a plain note.
+ */
+export interface NewBoardItem {
+  dataUrl?: string;
+  imageUrl?: string;
+  url?: string;
+  note?: string;
+  title?: string | null;
+  tags?: string[];
+  sourceUrl?: string | null;
+  /** Client-computed preview + palette, so the server never has to decode. */
+  thumb?: string | null;
+  colors?: Swatch[];
+  width?: number;
+  height?: number;
+}
+
+/** Same-origin URL for a stored original. */
+export function blobUrl(key: string, download = false): string {
+  return `/api/blobs/${key}${download ? "?download" : ""}`;
+}
+
+/** What a card should show: the thumbnail if we have one, else the original. */
+export function itemSrc(item: BoardItem): string | null {
+  if (item.thumb) return item.thumb;
+  return item.blob ? blobUrl(item.blob) : null;
+}
+
+// --------------------------------------------------------------------- mcp ----
+
+/** JSON Schema as the MCP server emits it — only the parts the form renders. */
+export interface JsonSchema {
+  type?: string;
+  title?: string;
+  description?: string;
+  enum?: unknown[];
+  default?: unknown;
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  items?: JsonSchema;
+  minimum?: number;
+  maximum?: number;
+}
+
+export interface McpTool {
+  name: string;
+  title?: string;
+  description?: string;
+  inputSchema: JsonSchema;
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean };
+}
+
+export interface McpStatus {
+  connected: boolean;
+  server: { name: string; version: string } | null;
+  tools: McpTool[];
+  resourceTemplates: { uriTemplate: string; name?: string; description?: string }[];
+  entry: string;
+  /** The line to paste into an MCP client's config. */
+  command: string;
+  error: string | null;
+}
+
+export type McpContent =
+  | { type: "text"; text: string }
+  | { type: "image"; data: string; mimeType: string }
+  | { type: string; [k: string]: unknown };
+
+export interface McpCallResult {
+  ok: boolean;
+  tookMs: number;
+  result: { content?: McpContent[]; isError?: boolean };
+}
+
+export interface McpActivity {
+  id: string;
+  tool: string;
+  /** Which client made the call — an agent's name, or "playground". */
+  client: string | null;
+  ok: boolean;
+  ms: number;
+  args: Record<string, unknown>;
+  summary: string | null;
+  error: string | null;
+  created_at: string;
+}
+
+export interface PruneResult {
+  scanned: number;
+  referenced: number;
+  removed: number;
+  freed: number;
+  skippedRecent: number;
+  tookMs: number;
+}
+
 // ------------------------------------------------------------- scan history ----
 
 export type ScanKind = "images" | "site";
@@ -180,6 +323,18 @@ function post<T>(path: string, body: unknown): Promise<T> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   }).then((r) => json<T>(r));
+}
+
+/** Hand a downloaded blob to the browser as a file. */
+async function saveBlob(blob: Blob, filename: string): Promise<void> {
+  const href = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
 
 /** Route a remote asset through the backend so canvas reads stay untainted. */
@@ -247,6 +402,109 @@ export const api = {
     return post<SiteExtraction>("/api/extract/site", opts);
   },
 
+  // moodboards
+  boards(): Promise<BoardSummary[]> {
+    return fetch("/api/boards").then((r) => json<BoardSummary[]>(r));
+  },
+
+  board(id: string): Promise<Board> {
+    return fetch(`/api/boards/${id}`).then((r) => json<Board>(r));
+  },
+
+  createBoard(input: { name: string; note?: string; tags?: string[] }): Promise<Board> {
+    return post<Board>("/api/boards", input);
+  },
+
+  updateBoard(id: string, patch: { name?: string; note?: string; tags?: string[] }): Promise<BoardSummary> {
+    return fetch(`/api/boards/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(patch),
+    }).then((r) => json<BoardSummary>(r));
+  },
+
+  removeBoard(id: string): Promise<void> {
+    return fetch(`/api/boards/${id}`, { method: "DELETE" }).then((r) => {
+      if (!r.ok && r.status !== 204) throw new Error("Delete failed");
+    });
+  },
+
+  /** Add a batch in one round trip. Screenshots come back as `capturing` rows. */
+  addBoardItems(id: string, items: NewBoardItem[]): Promise<{ items: BoardItem[] }> {
+    return post<{ items: BoardItem[] }>(`/api/boards/${id}/items`, { items });
+  },
+
+  updateBoardItem(
+    boardId: string,
+    itemId: string,
+    patch: { title?: string | null; note?: string | null; tags?: string[] }
+  ): Promise<BoardItem> {
+    return fetch(`/api/boards/${boardId}/items/${itemId}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(patch),
+    }).then((r) => json<BoardItem>(r));
+  },
+
+  removeBoardItem(boardId: string, itemId: string): Promise<void> {
+    return fetch(`/api/boards/${boardId}/items/${itemId}`, { method: "DELETE" }).then((r) => {
+      if (!r.ok && r.status !== 204) throw new Error("Delete failed");
+    });
+  },
+
+  reorderBoard(id: string, ids: string[]): Promise<void> {
+    return fetch(`/api/boards/${id}/order`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ids }),
+    }).then((r) => {
+      if (!r.ok && r.status !== 204) throw new Error("Reorder failed");
+    });
+  },
+
+  boardPalette(id: string): Promise<{ primary: SiteSwatch[]; secondary: SiteSwatch[]; items: number }> {
+    return fetch(`/api/boards/${id}/palette`).then((r) => json(r));
+  },
+
+  boardCapabilities(): Promise<{ capture: boolean; reason: string | null }> {
+    return fetch("/api/boards-capabilities").then((r) => json(r));
+  },
+
+  async bundleBoard(id: string, name: string): Promise<void> {
+    const res = await fetch(`/api/boards/${id}/bundle`, { method: "POST" });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error((body as { error?: string }).error ?? "Download failed");
+    }
+    await saveBlob(await res.blob(), `${name}.zip`);
+  },
+
+  // mcp
+  mcpStatus(): Promise<McpStatus> {
+    return fetch("/api/mcp/status").then((r) => json<McpStatus>(r));
+  },
+
+  /** Runs the tool for real, through the protocol, exactly as an agent would. */
+  mcpCall(name: string, args: Record<string, unknown>): Promise<McpCallResult> {
+    return post<McpCallResult>("/api/mcp/call", { name, arguments: args });
+  },
+
+  mcpActivity(limit = 60): Promise<McpActivity[]> {
+    return fetch(`/api/mcp/activity?limit=${limit}`).then((r) => json<McpActivity[]>(r));
+  },
+
+  clearMcpActivity(): Promise<void> {
+    return fetch("/api/mcp/activity", { method: "DELETE" }).then((r) => {
+      if (!r.ok && r.status !== 204) throw new Error("Clear failed");
+    });
+  },
+
+  pruneBlobs(dry = false): Promise<PruneResult> {
+    return fetch(`/api/blobs/prune${dry ? "?dry" : ""}`, { method: "POST" }).then((r) =>
+      json<PruneResult>(r)
+    );
+  },
+
   // scan history
   scans(kind?: ScanKind): Promise<ScanSummary[]> {
     return fetch(`/api/scans${kind ? `?kind=${kind}` : ""}`).then((r) => json<ScanSummary[]>(r));
@@ -283,14 +541,6 @@ export const api = {
       const body = await res.json().catch(() => ({}));
       throw new Error((body as { error?: string }).error ?? "Bundle failed");
     }
-    const blob = await res.blob();
-    const href = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = href;
-    a.download = `${name}.zip`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(href), 1000);
+    await saveBlob(await res.blob(), `${name}.zip`);
   },
 };

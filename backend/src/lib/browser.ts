@@ -223,6 +223,159 @@ const SCROLL_PASS = `(async () => {
 
 const FONTS_READY = `document.fonts && document.fonts.ready`;
 
+/* ------------------------------------------------------------------ shots ----
+   Moodboard capture. Separate from deepScan: that one wants a viewport-sized
+   frame and computed styles, this one wants the whole page as a picture plus
+   just enough analysis (thumbnail, colour buckets) to render a board grid
+   without ever reading the original off disk. */
+
+/**
+ * Downscale an image and bucket its colours, run inside about:blank.
+ *
+ * Chrome is already here and is the only image decoder in the stack, so it does
+ * double duty as a thumbnailer. Buckets are a 32-level grid per channel counted
+ * with running sums, so each bucket reports its true average colour and a real
+ * pixel population — `palette.ts buildSitePalette` merges them from there.
+ * `__SRC__` is replaced with a JSON string literal of the screenshot data URL.
+ */
+const ANALYSE_IMAGE = `(async () => {
+  const src = __SRC__;
+  const img = new Image();
+  await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error("decode failed")); img.src = src; });
+  const nw = img.naturalWidth, nh = img.naturalHeight;
+  if (!nw || !nh) throw new Error("decode failed");
+
+  const draw = (maxDim) => {
+    const s = Math.min(1, maxDim / Math.max(nw, nh));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(nw * s));
+    c.height = Math.max(1, Math.round(nh * s));
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    return { canvas: c, ctx };
+  };
+
+  const thumb = draw(__THUMB__).canvas.toDataURL("image/jpeg", 0.72);
+
+  const small = draw(140);
+  const px = small.ctx.getImageData(0, 0, small.canvas.width, small.canvas.height).data;
+  const buckets = new Map();
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] < 128) continue;
+    const key = ((px[i] >> 3) << 10) | ((px[i + 1] >> 3) << 5) | (px[i + 2] >> 3);
+    let b = buckets.get(key);
+    if (!b) { b = [0, 0, 0, 0]; buckets.set(key, b); }
+    b[0] += px[i]; b[1] += px[i + 1]; b[2] += px[i + 2]; b[3]++;
+  }
+  const colors = [...buckets.values()]
+    .sort((a, b) => b[3] - a[3])
+    .slice(0, 320)
+    .map((b) => [Math.round(b[0] / b[3]), Math.round(b[1] / b[3]), Math.round(b[2] / b[3]), b[3]]);
+
+  return { thumb, colors, width: nw, height: nh };
+})()`;
+
+export interface ImageAnalysis {
+  thumb: string;
+  /** [r, g, b, pixelCount] per bucket, heaviest first. */
+  colors: [number, number, number, number][];
+  width: number;
+  height: number;
+}
+
+/** Thumbnail + colour buckets for arbitrary image bytes. Throws if Chrome is absent. */
+export async function analyseImage(
+  data: Buffer,
+  mime: string,
+  thumbMax = 520
+): Promise<ImageAnalysis> {
+  const src = `data:${mime};base64,${data.toString("base64")}`;
+  const browser = await launch();
+  const ctx = await browser.newContext({ viewport: { width: 800, height: 600 } });
+  try {
+    const page = await ctx.newPage();
+    const script = ANALYSE_IMAGE.replace("__SRC__", JSON.stringify(src)).replace(
+      "__THUMB__",
+      String(thumbMax)
+    );
+    return (await page.evaluate(script as any)) as ImageAnalysis;
+  } finally {
+    await ctx.close().catch(() => {});
+  }
+}
+
+/** Tallest frame we will capture, in CSS pixels. */
+const MAX_SHOT_HEIGHT = 12_000;
+
+export interface ShotOptions {
+  width?: number;
+  height?: number;
+  timeout?: number;
+  /** Whole scrollable page (the default) rather than just the first fold. */
+  fullPage?: boolean;
+}
+
+export interface Shot extends ImageAnalysis {
+  finalUrl: string;
+  title: string | null;
+  /** JPEG bytes of the capture itself. */
+  data: Buffer;
+  mime: string;
+}
+
+/** Load a URL and bring back a full-page JPEG plus everything a board card needs. */
+export async function captureShot(url: string, opts: ShotOptions = {}): Promise<Shot> {
+  const width = opts.width ?? 1440;
+  const height = opts.height ?? 900;
+  const browser = await launch();
+  const ctx = await browser.newContext({
+    userAgent: UA,
+    viewport: { width, height },
+    deviceScaleFactor: 1,
+    locale: "en-US",
+  });
+
+  let page: Page | null = null;
+  try {
+    page = await ctx.newPage();
+    const timeout = opts.timeout ?? 30_000;
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout });
+    await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {});
+    // Lazy-loaded hero art is exactly what a moodboard is after, so always scroll.
+    await page.evaluate(SCROLL_PASS as any).catch(() => {});
+    await page.waitForLoadState("networkidle", { timeout: 4000 }).catch(() => {});
+    await page.evaluate(FONTS_READY as any).catch(() => {});
+
+    const title = (await page.title().catch(() => null)) || null;
+    const finalUrl = page.url();
+
+    // An infinite-scroll page reports a 40,000px body; that is a 30 MB JPEG and
+    // past Chrome's own texture limit. Always clip, using the page height only
+    // as far as MAX_SHOT_HEIGHT.
+    const pageHeight = opts.fullPage === false
+      ? height
+      : ((await page
+          .evaluate(`Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)` as any)
+          .catch(() => height)) as number);
+    const clipHeight = Math.min(Math.max(pageHeight || height, height), MAX_SHOT_HEIGHT);
+
+    const data = Buffer.from(
+      await page.screenshot({
+        type: "jpeg",
+        quality: 80,
+        clip: { x: 0, y: 0, width, height: clipHeight },
+      })
+    );
+
+    const analysis = await analyseImage(data, "image/jpeg");
+    return { ...analysis, finalUrl, title, data, mime: "image/jpeg" };
+  } finally {
+    await page?.close().catch(() => {});
+    await ctx.close().catch(() => {});
+  }
+}
+
 export interface DeepScanOptions {
   width?: number;
   height?: number;

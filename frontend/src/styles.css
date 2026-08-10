@@ -879,3 +879,285 @@ kbd {
 .saved__when { margin-left: auto; flex: 0 0 auto; }
 .tag--images { color: var(--accent-2); border-color: rgba(0, 217, 192, 0.3); }
 .tag--site { color: var(--accent); border-color: rgba(255, 84, 112, 0.3); }
+
+/* ----------------------------------------------------------------------------
+   Moodboard — a masonry wall of references. Cards render from the stored
+   thumbnail, so a 300-item board paints without touching the blob store.
+---------------------------------------------------------------------------- */
+.board__name {
+  background: none; border: none; padding: 0; color: var(--ink);
+  font: inherit; font-weight: 650; letter-spacing: -0.01em;
+  border-bottom: 1px dashed transparent;
+}
+.board__name:hover { border-bottom-color: var(--line-strong); }
+.board__rename {
+  height: 26px; padding: 0 8px; font: inherit; font-weight: 650;
+  background: var(--bg-elev2); color: var(--ink);
+  border: 1px solid var(--accent); border-radius: 7px; outline: none;
+}
+
+/* Columns rather than grid: reference images have wildly different aspect
+   ratios and a masonry flow wastes far less space than a fixed row height. */
+.bgrid {
+  padding: 18px;
+  column-width: 250px;
+  column-gap: 14px;
+}
+.bcard {
+  margin: 0 0 14px;
+  break-inside: avoid;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elev);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 0.15s ease, transform 0.08s ease, opacity 0.2s ease;
+}
+.bcard:hover { border-color: var(--line-strong); }
+.bcard.is-busy { opacity: 0.72; }
+.bcard.is-failed { border-color: rgba(255, 84, 112, 0.45); }
+.bcard.is-drop { border-color: var(--accent-2); box-shadow: 0 0 0 1px var(--accent-2); }
+.bcard[draggable="true"] { cursor: grab; }
+.bcard[draggable="true"]:active { cursor: grabbing; }
+
+.bcard__frame {
+  position: relative;
+  cursor: zoom-in;
+  background: repeating-conic-gradient(#17171d 0% 25%, #121217 0% 50%) 50% / 16px 16px;
+  min-height: 60px;
+}
+.bcard__frame img { display: block; width: 100%; height: auto; }
+.bcard__note {
+  padding: 18px 16px; font-size: 13.5px; line-height: 1.5; color: var(--ink-dim);
+  white-space: pre-wrap; cursor: default;
+}
+.bcard__state {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 40px 16px; text-align: center;
+  font-size: 12.5px; color: var(--ink-faint);
+}
+.bcard__state--err strong { color: #ffb8c4; font-size: 13px; }
+.bcard__state--err span { word-break: break-word; }
+.bcard__spinner {
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid var(--line-strong); border-top-color: var(--accent);
+  animation: spin 0.7s linear infinite;
+}
+.bcard__spinner--overlay { position: absolute; top: 10px; right: 10px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.bcard__strip {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  display: flex; height: 5px;
+}
+.bcard__strip i { flex: 1; }
+.bcard__body { padding: 9px 11px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.bcard__name {
+  font-size: 12.5px; font-weight: 550;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bcard__meta {
+  font-size: 11.5px; color: var(--ink-faint);
+  display: flex; align-items: center; gap: 2px; flex-wrap: wrap;
+}
+.bcard__actions {
+  display: flex; gap: 5px; padding: 0 9px 9px;
+  opacity: 0; transition: opacity 0.15s ease;
+}
+.bcard:hover .bcard__actions { opacity: 1; }
+.bcard__actions .btn { flex: 1; height: 27px; padding: 0 6px; font-size: 11.5px; text-align: center; }
+.bcard__actions a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+
+/* ---- board palette bar ---- */
+.board-palette {
+  flex: 0 0 auto;
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-elev);
+  animation: rise 0.16s ease;
+}
+.board-palette__swatches { display: flex; flex: 1; gap: 4px; flex-wrap: wrap; min-width: 0; }
+.board-palette__chip {
+  width: 30px; height: 30px; border-radius: 7px;
+  border: 1px solid var(--line-strong); cursor: pointer;
+  transition: transform 0.1s ease;
+}
+.board-palette__chip:hover { transform: translateY(-2px); }
+
+/* ---- lightbox ---- */
+.lightbox {
+  position: fixed; inset: 0; z-index: 80;
+  display: flex; flex-direction: column;
+  background: rgba(6, 6, 9, 0.9); backdrop-filter: blur(6px);
+  animation: fade 0.12s ease;
+}
+.lightbox__stage {
+  flex: 1; min-height: 0; display: grid; place-items: center; padding: 24px;
+  overflow: auto;
+}
+.lightbox__stage img {
+  max-width: 100%; border-radius: 10px; box-shadow: var(--shadow);
+}
+.lightbox__note {
+  max-width: 620px; font-size: 15px; line-height: 1.6; color: var(--ink-dim);
+  white-space: pre-wrap;
+}
+.lightbox__bar {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 16px;
+  padding: 12px 18px; border-top: 1px solid var(--line);
+  background: rgba(12, 12, 15, 0.85);
+}
+.lightbox__meta { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 13px; }
+.lightbox__meta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lightbox__actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.lightbox__strip { display: flex; gap: 3px; margin-right: 6px; }
+.lightbox__strip i { width: 18px; height: 18px; border-radius: 4px; }
+
+/* ----------------------------------------------------------------------------
+   MCP — the agent control surface. Catalogue on the left, a real tool runner
+   and the call feed on the right.
+---------------------------------------------------------------------------- */
+.mcp__bar {
+  flex: 0 0 auto;
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.mcp__dot {
+  width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto;
+  background: var(--ink-faint);
+}
+.mcp__dot.is-up { background: var(--accent-2); box-shadow: 0 0 0 3px rgba(0, 217, 192, 0.15); }
+.mcp__dot.is-down { background: var(--accent); box-shadow: 0 0 0 3px rgba(255, 84, 112, 0.15); }
+.mcp__cmd {
+  flex: 1; min-width: 0;
+  font-family: var(--mono); font-size: 11.5px; color: var(--ink-dim);
+  background: var(--bg-elev); border: 1px solid var(--line);
+  border-radius: 7px; padding: 5px 9px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mcp__baractions { display: flex; gap: 8px; flex: 0 0 auto; }
+
+.mcp {
+  flex: 1; min-height: 0;
+  display: grid;
+  grid-template-columns: 230px 1fr;
+}
+
+/* ---- tool catalogue ---- */
+.mcp__tools {
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+  padding-bottom: 16px;
+}
+.mcp__tool {
+  width: 100%;
+  display: flex; align-items: center; gap: 6px;
+  padding: 7px 14px;
+  background: none; border: none; border-left: 2px solid transparent;
+  color: var(--ink-dim); text-align: left;
+  font-family: var(--mono); font-size: 12px;
+}
+.mcp__tool:hover { background: var(--bg-elev); color: var(--ink); }
+.mcp__tool.is-active {
+  background: var(--bg-elev2); color: var(--ink); border-left-color: var(--accent);
+}
+.mcp__toolname { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.mcp__flag {
+  font-style: normal; font-size: 9.5px; letter-spacing: 0.04em;
+  color: var(--ink-faint); border: 1px solid var(--line);
+  border-radius: 4px; padding: 0 4px;
+}
+.mcp__flag--danger { color: var(--accent); border-color: rgba(255, 84, 112, 0.35); }
+.mcp__resource {
+  padding: 5px 14px; font-family: var(--mono); font-size: 11px; color: var(--ink-faint);
+}
+
+/* ---- runner ---- */
+.mcp__main {
+  min-width: 0; overflow-y: auto;
+  display: flex; flex-direction: column;
+}
+.mcp__runner { padding: 18px; border-bottom: 1px solid var(--line); }
+.mcp__toolhead { margin-bottom: 16px; }
+.mcp__toolhead h2 { margin: 0 0 4px; font-size: 17px; font-weight: 650; letter-spacing: -0.02em; }
+.mcp__toolhead code { font-family: var(--mono); font-size: 11.5px; color: var(--accent-2); }
+.mcp__toolhead p { margin: 8px 0 0; color: var(--ink-dim); font-size: 13px; line-height: 1.55; max-width: 70ch; }
+
+.mcp__fields {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px; max-width: 900px;
+}
+.mcp__field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.mcp__label {
+  display: flex; align-items: center; gap: 6px;
+  font-family: var(--mono); font-size: 11.5px; color: var(--ink);
+}
+.mcp__label em { font-style: normal; color: var(--ink-faint); font-size: 10.5px; }
+.mcp__req { width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
+.mcp__field input, .mcp__field select, .mcp__field textarea {
+  background: var(--bg-elev); color: var(--ink);
+  border: 1px solid var(--line-strong); border-radius: 8px;
+  padding: 8px 10px; font-family: var(--mono); font-size: 12px;
+  outline: none; resize: vertical;
+}
+.mcp__field input:focus, .mcp__field textarea:focus, .mcp__field select:focus {
+  border-color: var(--accent);
+}
+.mcp__hint { font-size: 11px; color: var(--ink-faint); line-height: 1.4; }
+.mcp__noargs { color: var(--ink-faint); font-size: 12.5px; margin: 0; padding: 4px 0; }
+
+.mcp__runbar { display: flex; align-items: center; gap: 12px; margin-top: 16px; font-size: 12.5px; }
+.mcp__err { color: #ffb8c4; }
+.mcp__result {
+  margin-top: 14px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--bg-elev); overflow: hidden;
+}
+.mcp__result.is-err { border-color: rgba(255, 84, 112, 0.45); }
+.mcp__result pre {
+  margin: 0; padding: 12px 14px; max-height: 340px; overflow: auto;
+  font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
+  color: var(--ink-dim); white-space: pre-wrap; word-break: break-word;
+}
+.mcp__resultimg { display: block; max-width: 100%; }
+
+/* ---- activity feed ---- */
+.mcp__activity { padding: 14px 18px 24px; }
+.mcp__activity .group__sub { display: flex; gap: 10px; align-items: center; }
+.mcp__row {
+  display: grid;
+  grid-template-columns: 150px 110px 56px 64px 1fr;
+  gap: 10px; align-items: baseline;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 11.5px; color: var(--ink-faint);
+}
+.mcp__rowtool { font-family: var(--mono); color: var(--ink); }
+.mcp__row.is-err .mcp__rowtool { color: #ffb8c4; }
+.mcp__rowclient { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcp__rowms, .mcp__rowwhen { text-align: right; font-variant-numeric: tabular-nums; }
+.mcp__rowtext {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--mono); opacity: 0.75;
+}
+
+@media (max-width: 900px) {
+  .mcp { grid-template-columns: 1fr; }
+  .mcp__tools { border-right: none; border-bottom: 1px solid var(--line); max-height: 180px; }
+  .mcp__row { grid-template-columns: 1fr auto auto; }
+  .mcp__rowclient, .mcp__rowtext { display: none; }
+}
+
+/* The shared .group__head styles its <h2>; the MCP panes use spans, so give the
+   label the same treatment and the padding their containers need. */
+.mcp__tools .group__head,
+.mcp__activity .group__head { padding: 14px 14px 8px; margin-bottom: 2px; }
+.mcp__activity .group__head { padding-left: 0; padding-right: 0; }
+.mcp__tools .group__head > span:first-child,
+.mcp__activity .group__head > span:first-child {
+  font-size: 12px; font-weight: 650; text-transform: uppercase;
+  letter-spacing: 0.08em; color: var(--ink-dim);
+}

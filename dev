@@ -38,6 +38,9 @@ start() {
 
   if [ ! -d backend/node_modules ];  then c_dim "  • installing backend deps…";  (cd backend  && npm install --silent); fi
   if [ ! -d frontend/node_modules ]; then c_dim "  • installing frontend deps…"; (cd frontend && npm install --silent); fi
+  # The MCP server is spawned by an agent client, not by this script, but its
+  # deps have to be there before that first spawn or the launcher just errors.
+  if [ ! -d mcp/node_modules ];      then c_dim "  • installing mcp deps…";      (cd mcp      && npm install --silent); fi
 
   # The site extractor drives the locally installed Chrome via playwright-core.
   if [ ! -d "/Applications/Google Chrome.app" ] && ! command -v google-chrome >/dev/null 2>&1; then
@@ -65,6 +68,7 @@ start() {
   c_ok  "  ✦ Design Tools  →  http://localhost:$FRONTEND_PORT"
   c_ok  "  ✦ API           →  http://localhost:$BACKEND_PORT/api/health"
   c_dim "  logs: ./dev logs        stop: ./dev stop"
+  c_dim "  agents: claude mcp add designtools -- node $ROOT/mcp/bin/designtools-mcp.mjs"
 }
 
 stop() {

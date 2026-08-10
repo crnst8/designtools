@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import PalettePage from "./pages/PalettePage";
 import ImagesPage from "./pages/ImagesPage";
 import ExtractPage from "./pages/ExtractPage";
+import BoardPage from "./pages/BoardPage";
+import McpPage from "./pages/McpPage";
 import CollectionsDrawer from "./components/CollectionsDrawer";
 import { useToasts } from "./hooks";
 import { api, type Collection, type NewScan, type ScanSummary, type TagCount } from "./lib/api";
@@ -11,7 +13,11 @@ const TABS: { key: Tab; label: string; hint: string }[] = [
   { key: "palette", label: "Palette", hint: "Extract colours from an image" },
   { key: "images", label: "Images", hint: "Pull every image off a page" },
   { key: "extract", label: "Extract", hint: "A site's colours and font files" },
+  { key: "board", label: "Board", hint: "Collect references on a moodboard" },
+  { key: "mcp", label: "MCP", hint: "What agents can do, and what they did" },
 ];
+
+const TAB_KEYS = ["1", "2", "3", "4", "5"];
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("palette");
@@ -160,12 +166,12 @@ export default function App() {
     [activeTag, push, refreshCollections]
   );
 
-  // ⌘1/2/3 jumps between tools; G toggles the shared collections drawer.
+  // ⌘1…⌘5 jumps between tools; G toggles the shared collections drawer.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
-      if ((e.metaKey || e.ctrlKey) && ["1", "2", "3"].includes(e.key)) {
+      if ((e.metaKey || e.ctrlKey) && TAB_KEYS.includes(e.key)) {
         e.preventDefault();
         setTab(TABS[Number(e.key) - 1].key);
         return;
@@ -212,10 +218,10 @@ export default function App() {
         </div>
       </header>
 
-      {/* All three stay mounted: a 6-second site scan must survive a tab switch. */}
+      {/* All five stay mounted: a 6-second site scan must survive a tab switch. */}
       <PalettePage
         active={tab === "palette"}
-        handoff={handoff}
+        handoff={handoff && handoff.kind !== "board" ? handoff : null}
         onConsumed={() => setHandoff(null)}
         onSaved={() => refreshCollections(activeTag)}
         push={push}
@@ -240,6 +246,14 @@ export default function App() {
         onSaved={() => refreshCollections(activeTag)}
         push={push}
       />
+      <BoardPage
+        active={tab === "board"}
+        handoff={handoff?.kind === "board" ? handoff : null}
+        onConsumed={() => setHandoff(null)}
+        onSend={send}
+        push={push}
+      />
+      <McpPage active={tab === "mcp"} push={push} />
 
       <CollectionsDrawer
         open={drawerOpen}

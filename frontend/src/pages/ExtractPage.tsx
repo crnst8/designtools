@@ -340,6 +340,17 @@ export default function ExtractPage({
                 <div className="extraction__actions">
                   <button className="btn" onClick={openInPalette}>Open in Palette</button>
                   <button className="btn" onClick={() => onScrapeImages(data.finalUrl)}>Scrape images</button>
+                  <button
+                    className="btn"
+                    onClick={() =>
+                      onSend("board", {
+                        kind: "board",
+                        items: [{ url: data.finalUrl, title: data.title ?? hostOf(data.finalUrl) }],
+                      })
+                    }
+                  >
+                    Add to board
+                  </button>
                   <button className="btn" onClick={() => setSaveOpen(true)}>Save…</button>
                   <ExportMenu
                     name={data.title ?? hostOf(data.finalUrl)}

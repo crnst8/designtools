@@ -28,6 +28,16 @@ const { server, origin } = await startFixtureSite();
 const API = process.env.API ?? "http://localhost:3031";
 await fetch(`${API}/api/scans`, { method: "DELETE" }).catch(() => {});
 
+// The board tool works on real, persisted boards, so the test brings its own
+// rather than wiping whatever references the user has collected.
+const smokeBoard = await fetch(`${API}/api/boards`, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ name: `Smoke ${Date.now()}` }),
+})
+  .then((r) => r.json())
+  .catch(() => null);
+
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
 const errors = [];
@@ -264,6 +274,141 @@ try {
   afterDelete === 1 ? ok("deleting a history row works") : fail(`expected 1 row left, got ${afterDelete}`);
   await closeDrawer();
 
+  // ========================================================== BOARD =========
+  head("Board");
+
+  await tab("Board");
+  await shown().locator(".urlbar__input").waitFor({ timeout: 5000 });
+  // Work on our own board rather than whatever the user has open, so the counts
+  // below are exact without deleting anyone's references.
+  await shown().locator(".urlbar__opts select").selectOption({ label: `${smokeBoard.name} (0)` });
+  await page.waitForFunction(
+    () => document.querySelectorAll("main:not(.page--hidden) .bcard").length === 0,
+    null,
+    { timeout: 5000 }
+  );
+  ok(`switched to the empty board "${smokeBoard.name}"`);
+
+  // Upload: the browser decodes, thumbnails and quantises before it uploads.
+  const tUp = Date.now();
+  await shown().locator('input[type="file"]').setInputFiles([fixture, fixture6]);
+  await shown().locator(".bcard").nth(1).waitFor({ timeout: 15000 });
+  await page.waitForFunction(
+    () => document.querySelectorAll("main:not(.page--hidden) .bcard.is-busy").length === 0,
+    null,
+    { timeout: 20000 }
+  );
+  const uploaded = await shown().locator(".bcard").count();
+  uploaded === 2
+    ? ok(`uploaded 2 images in ~${Date.now() - tUp}ms`)
+    : fail(`expected 2 cards, got ${uploaded}`);
+
+  // Each card carries the palette its own image produced.
+  const stripSwatches = await shown().locator(".bcard").first().locator(".bcard__strip i").count();
+  stripSwatches >= 3
+    ? ok(`card shows a ${stripSwatches}-colour strip extracted client-side`)
+    : fail(`expected a colour strip, got ${stripSwatches} swatches`);
+
+  // URL capture: the card appears immediately and resolves in place.
+  await shown().locator(".urlbar__input").fill(origin);
+  await shown().locator(".urlbar__form button[type=submit]").click();
+  await page.waitForFunction(
+    () => document.querySelectorAll("main:not(.page--hidden) .bcard").length === 3,
+    null,
+    { timeout: 5000 }
+  );
+  ok("page capture card appeared before the screenshot finished");
+  await page.waitForFunction(
+    () => {
+      const cards = document.querySelectorAll("main:not(.page--hidden) .bcard");
+      return cards.length === 3 && !document.querySelector("main:not(.page--hidden) .bcard.is-busy");
+    },
+    null,
+    { timeout: 60000 }
+  );
+  const shot = shown().locator(".bcard--shot").first();
+  (await shot.locator("img").count()) === 1
+    ? ok("screenshot resolved into the waiting card")
+    : fail("screenshot never landed");
+
+  // The lightbox is the only place the original blob is fetched.
+  await shot.locator(".bcard__frame").click();
+  await page.waitForSelector(".lightbox img", { timeout: 8000 });
+  const lightboxSrc = await page.locator(".lightbox img").getAttribute("src");
+  lightboxSrc?.startsWith("/api/blobs/")
+    ? ok("lightbox loads the original from the blob store")
+    : fail(`lightbox src was "${lightboxSrc}"`);
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".lightbox", { state: "detached", timeout: 3000 });
+
+  // One palette across every reference on the board.
+  await shown().getByRole("button", { name: "Board palette" }).click();
+  await page.waitForSelector(".board-palette__chip", { timeout: 8000 });
+  const boardChips = await shown().locator(".board-palette__chip").count();
+  boardChips >= 4
+    ? ok(`board palette merged ${boardChips} colours across 3 references`)
+    : fail(`expected a merged palette, got ${boardChips} chips`);
+
+  // Removing an item takes it off the board.
+  await shown().locator(".bcard").first().hover();
+  await shown().locator(".bcard").first().locator(".bcard__actions .btn").last().click();
+  await page.waitForFunction(
+    () => document.querySelectorAll("main:not(.page--hidden) .bcard").length === 2,
+    null,
+    { timeout: 8000 }
+  );
+  ok("removing an item updates the board");
+
+  // ============================================================ MCP =========
+  head("MCP");
+
+  await tab("MCP");
+  // The catalogue is introspected from a real spawned MCP server, so this also
+  // proves the server starts and speaks the protocol.
+  await shown().locator(".mcp__tool").first().waitFor({ timeout: 45000 });
+  const toolCount = await shown().locator(".mcp__tool").count();
+  const connected = await shown().locator(".mcp__dot.is-up").count();
+  connected === 1 && toolCount >= 10
+    ? ok(`MCP server connected, ${toolCount} tools introspected`)
+    : fail(`expected a connected server with tools, got ${toolCount} tools, up=${connected}`);
+
+  (await shown().locator(".mcp__resource").count()) >= 2
+    ? ok("resource templates listed")
+    : fail("resource templates missing");
+
+  // Required arguments are caught before a call goes out.
+  await shown().locator(".mcp__tool", { hasText: "get_board_palette" }).first().click();
+  await shown().locator(".mcp__runbar .btn--primary").click();
+  await page.waitForSelector("main:not(.page--hidden) .mcp__err", { timeout: 3000 });
+  ok("schema form blocks a call with a missing required argument");
+
+  // Run for real, through the protocol.
+  await shown().locator(".mcp__tool", { hasText: "list_boards" }).first().click();
+  await shown().locator(".mcp__runbar .btn--primary").click();
+  await page.waitForSelector("main:not(.page--hidden) .mcp__result pre", { timeout: 20000 });
+  const runOut = await shown().locator(".mcp__result pre").innerText();
+  runOut.includes(smokeBoard.name)
+    ? ok("ran list_boards through the real MCP server and saw this run's board")
+    : fail(`unexpected tool output: ${runOut.slice(0, 120)}`);
+
+  // The call the server just handled shows up in the feed.
+  await page.waitForFunction(
+    () =>
+      [...document.querySelectorAll("main:not(.page--hidden) .mcp__row .mcp__rowtool")].some(
+        (e) => e.textContent === "list_boards"
+      ),
+    null,
+    { timeout: 10000 }
+  );
+  ok("the call was reported to the activity feed");
+
+  // Blob GC. Dry-run only: the board created above is still live, and its blobs
+  // must be counted as referenced rather than swept.
+  const dry = await fetch(`${API}/api/blobs/prune?dry`, { method: "POST" }).then((r) => r.json());
+  dry.referenced >= 1 && dry.scanned >= dry.referenced
+    ? ok(`prune sees ${dry.scanned} blobs, ${dry.referenced} referenced, ${dry.skippedRecent} too recent`)
+    : fail(`prune reported nonsense: ${JSON.stringify(dry)}`);
+
   // ===================================================== CONSISTENCY ========
   head("Shell");
 
@@ -279,6 +424,9 @@ try {
 } finally {
   await browser.close();
   server.close();
+  if (smokeBoard?.id) {
+    await fetch(`${API}/api/boards/${smokeBoard.id}`, { method: "DELETE" }).catch(() => {});
+  }
 }
 
 console.log(process.exitCode ? "\nSMOKE FAILED" : "\nSMOKE PASSED");

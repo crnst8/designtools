@@ -9,7 +9,7 @@ import { loadImage, toCanvas, toImageData, makeThumb, type Rect } from "../lib/i
 import { rgbToHex, colorName, type RGB } from "../lib/color";
 import type { Palette, Swatch as SwatchT } from "../lib/extract";
 import { api, type FontRef } from "../lib/api";
-import type { Handoff } from "../lib/handoff";
+import type { ImageHandoff, PaletteHandoff } from "../lib/handoff";
 
 interface Loaded {
   url: string;
@@ -21,7 +21,8 @@ interface Loaded {
 
 interface Props {
   active: boolean;
-  handoff: Handoff | null;
+    /** Board hand-offs never reach here; App routes them to the board. */
+  handoff: ImageHandoff | PaletteHandoff | null;
   onConsumed: () => void;
   onSaved: () => void;
   push: (msg: string, tone?: Toast["tone"], swatch?: string) => void;

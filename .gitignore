@@ -6,3 +6,6 @@ dist/
 .DS_Store
 
 .dev/
+
+# Moodboard originals — content-addressed blobs, regenerable by re-adding.
+backend/.data/

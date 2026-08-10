@@ -1,11 +1,12 @@
-// Cross-tool hand-offs. The three tools are one workspace: an image scraped in
-// Images should open in Palette; a site's colours should land in the same panel
-// that image palettes do. This is the shared vocabulary for that.
+// Cross-tool hand-offs. The tools are one workspace: an image scraped in Images
+// should open in Palette; a site's colours should land in the same panel that
+// image palettes do; either can be thrown onto a board. This is the shared
+// vocabulary for that.
 
 import type { Swatch } from "./extract";
-import type { FontRef, ScrapeResult, SiteExtraction } from "./api";
+import type { FontRef, NewBoardItem, ScrapeResult, SiteExtraction } from "./api";
 
-export type Tab = "palette" | "images" | "extract";
+export type Tab = "palette" | "images" | "extract" | "board" | "mcp";
 
 export interface ImageHandoff {
   kind: "image";
@@ -27,7 +28,17 @@ export interface PaletteHandoff {
   thumb?: string | null;
 }
 
-export type Handoff = ImageHandoff | PaletteHandoff;
+/**
+ * References on their way to the open moodboard. Carries `NewBoardItem`s rather
+ * than pixels: Images sends remote URLs, Extract sends the page it just scanned,
+ * Palette sends the image it is holding — the board decides how to ingest each.
+ */
+export interface BoardHandoff {
+  kind: "board";
+  items: NewBoardItem[];
+}
+
+export type Handoff = ImageHandoff | PaletteHandoff | BoardHandoff;
 
 /**
  * Replaying a recorded scan back into the tool that produced it. Distinct from

@@ -165,6 +165,18 @@ export default function ImagesPage({
     [onSend]
   );
 
+  /** Straight onto the moodboard — the board fetches them, we only pass URLs. */
+  const sendToBoard = useCallback(
+    (picked: ScrapedImage[]) => {
+      if (!picked.length) return;
+      onSend("board", {
+        kind: "board",
+        items: picked.slice(0, 40).map((i) => ({ imageUrl: i.url, title: i.filename })),
+      });
+    },
+    [onSend]
+  );
+
   const totalBytes = images.reduce((n, i) => n + i.bytes, 0);
 
   return (
@@ -243,6 +255,13 @@ export default function ImagesPage({
                 ))}
               </select>
             </label>
+            <button
+              className="btn btn--ghost"
+              onClick={() => sendToBoard(selected.size ? images.filter((i) => selected.has(i.url)) : images)}
+              disabled={!images.length}
+            >
+              Add {selected.size ? selected.size : "all"} to board
+            </button>
             <button className="btn btn--primary" onClick={downloadZip} disabled={zipping || !images.length}>
               {zipping
                 ? "Zipping…"
@@ -306,6 +325,9 @@ export default function ImagesPage({
                 <div className="card__actions" onClick={(e) => e.stopPropagation()}>
                   <button className="btn btn--ghost" onClick={() => openInPalette(img)}>
                     Palette
+                  </button>
+                  <button className="btn btn--ghost" onClick={() => sendToBoard([img])}>
+                    Board
                   </button>
                   <a className="btn btn--ghost" href={proxied(img.url, true)} download>
                     Save
