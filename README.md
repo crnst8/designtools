@@ -37,6 +37,26 @@ Open **http://localhost:5180**.
 ./dev logs       # tail backend + frontend logs
 ```
 
+### Menu bar launcher
+
+If you'd rather not touch a terminal:
+
+```bash
+./launcher/build.sh      # produces "Design Tools.app" at the repo root
+```
+
+Open the app and the whole stack comes up behind a menu bar icon — Postgres,
+backend, frontend. The menu gives you **Open in Browser**, **Open Terminal**,
+**View Logs**, **Restart** and **Stop Servers**; **Quit** shuts the stack down,
+so nothing is left holding a port. The icon reflects live state, polled from the
+ports themselves: filled palette = running, warning = a service is down.
+
+`/Design Tools.app/` is a **gitignored build artifact** — it records this
+checkout's absolute path — so re-run `build.sh` after moving the repo or editing
+`launcher/main.swift`. The launcher writes its own copy of `./dev`'s output to
+`.dev/launcher.log`; that's the file to read when a start fails, because those
+errors happen before `backend.log` exists.
+
 ---
 
 | Tab | What it does |

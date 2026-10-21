@@ -16,6 +16,9 @@ pure client, the URL path is pure backend.
 dev                      orchestrator script (start|stop|restart|status|logs)
 docker-compose.yml       Postgres 16 (host port 5544 -> 5432)
 
+launcher/main.swift      menu bar launcher — a GUI client of ./dev
+launcher/build.sh        compiles it into a gitignored "Design Tools.app"
+
 backend/                 Fastify, port 3031, run with tsx (no build step)
   src/db.ts              pool + idempotent migrate() on boot
   src/index.ts           app wiring + route registration
@@ -219,6 +222,15 @@ duplicating it, and writes prune to `HISTORY_LIMIT`.
 - **Private hosts are allowed by default** (`http.ts BLOCK_PRIVATE_HOSTS`) so the
   tools work against your own dev server. The guard exists for when the backend is
   exposed; don't flip the default without a reason.
+- **`kill_port` must stay scoped to `-sTCP:LISTEN`.** A bare `lsof -ti tcp:PORT`
+  also matches every *client* connected to that port, so `./dev restart` would
+  kill the browser tab on :5180 — or the menu bar launcher, whose health probe
+  keeps a connection alive. It presents as the launcher vanishing on restart.
+- **The launcher is a GUI client of `./dev`**, so `dev` must stay non-interactive
+  and must background its servers: a `read -p` anywhere in `start` hangs an app
+  that has no stdin. It runs `./dev` through `zsh -lc` because a Finder-launched
+  app inherits a bare PATH with no `node` or `docker`, and it tees that output to
+  `.dev/launcher.log` — the failures that matter happen before `backend.log` exists.
 
 ## Testing
 

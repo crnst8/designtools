@@ -9,3 +9,7 @@ dist/
 
 # Moodboard originals — content-addressed blobs, regenerable by re-adding.
 backend/.data/
+
+# Menu bar launcher — a build artifact that bakes in this checkout's absolute
+# path. Rebuild with ./launcher/build.sh.
+/Design Tools.app/
